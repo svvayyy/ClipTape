@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreAudio
 import Observation
 import ScreenCaptureKit
 
@@ -54,6 +55,15 @@ final class ClipTapeAppModel {
     private var activeApplication: SCRunningApplication?
     private var activeSystemAudioEnabled = false
     private var activeMicrophoneEnabled = false
+    private var activeMicrophoneDeviceID: String?
+    private var microphoneDeviceListener: AudioObjectPropertyListenerBlock?
+    private static var defaultInputAddress: AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+    }
     private var activeResolution: CaptureResolution = .source
     private var recordingStartedAt: Date?
     private var elapsedTimeAtRecordingStart: TimeInterval = 0
@@ -310,6 +320,7 @@ final class ClipTapeAppModel {
         activeResolution = outputResolution
 
         do {
+            try observeMicrophoneChanges()
             try FileManager.default.createDirectory(
                 at: saveDirectory,
                 withIntermediateDirectories: true
@@ -321,6 +332,9 @@ final class ClipTapeAppModel {
             let recorder = CaptureRecorder()
             recorder.onFailure = { [weak self] error in
                 self?.handleCaptureFailure(error)
+            }
+            recorder.onUnexpectedFinish = { [weak self] in
+                self?.recordingDidFinish()
             }
             self.recorder = recorder
 
@@ -338,6 +352,7 @@ final class ClipTapeAppModel {
             pendingSession = nil
             recordingState = .recording
             startDurationUpdates()
+            await restartForMicrophoneChange()
         } catch {
             recorder = nil
             pendingSession?.discard()
@@ -395,7 +410,11 @@ final class ClipTapeAppModel {
         recorder.onFailure = { [weak self] error in
             self?.handleCaptureFailure(error)
         }
+        recorder.onUnexpectedFinish = { [weak self] in
+            self?.recordingDidFinish()
+        }
         self.recorder = recorder
+        activeMicrophoneDeviceID = AVCaptureDevice.default(for: .audio)?.uniqueID
 
         do {
             try await recorder.start(
@@ -411,6 +430,7 @@ final class ClipTapeAppModel {
             recordingSession = session
             recordingState = .recording
             startDurationUpdates()
+            await restartForMicrophoneChange()
         } catch {
             self.recorder = nil
             try? FileManager.default.removeItem(at: outputURL)
@@ -591,6 +611,42 @@ final class ClipTapeAppModel {
         }
     }
 
+    func recordingDidFinish() {
+        stopDurationUpdates()
+        recorder = nil
+        recordingState = .paused
+        recordingErrorMessage = "Recording ended unexpectedly. Resume recording or stop to save the completed video."
+    }
+
+    private func observeMicrophoneChanges() throws {
+        guard activeMicrophoneEnabled else { return }
+        activeMicrophoneDeviceID = AVCaptureDevice.default(for: .audio)?.uniqueID
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                await self?.restartForMicrophoneChange()
+            }
+        }
+        var address = Self.defaultInputAddress
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, .main, listener
+        )
+        guard status == noErr else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        microphoneDeviceListener = listener
+    }
+
+    private func restartForMicrophoneChange() async {
+        while activeMicrophoneEnabled, recordingState == .recording,
+            AVCaptureDevice.default(for: .audio)?.uniqueID != activeMicrophoneDeviceID {
+            // Updating SCStream configuration stops SCRecordingOutput. Reuse the
+            // existing pause/resume segments instead, preserving completed media.
+            await pauseRecording()
+            guard recordingErrorMessage == nil else { return }
+            await resumeRecording()
+        }
+    }
+
     private func removeFailedSegment() {
         guard var session = recordingSession else {
             return
@@ -601,6 +657,14 @@ final class ClipTapeAppModel {
     }
 
     private func clearActiveConfiguration() {
+        if let microphoneDeviceListener {
+            var address = Self.defaultInputAddress
+            AudioObjectRemovePropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject), &address, .main, microphoneDeviceListener
+            )
+            self.microphoneDeviceListener = nil
+        }
+        activeMicrophoneDeviceID = nil
         activeCaptureTarget = nil
         activeApplication = nil
         activeSystemAudioEnabled = false

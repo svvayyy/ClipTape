@@ -4,6 +4,7 @@
 @MainActor
 final class CaptureRecorder: NSObject {
     var onFailure: ((Error) -> Void)?
+    var onUnexpectedFinish: (() -> Void)?
 
     private var stream: SCStream?
     private var recordingOutput: SCRecordingOutput?
@@ -36,6 +37,9 @@ final class CaptureRecorder: NSObject {
         streamConfiguration.showsCursor = true
         streamConfiguration.capturesAudio = systemAudio
         streamConfiguration.captureMicrophone = microphone
+        if microphone {
+            streamConfiguration.microphoneCaptureDeviceID = AVCaptureDevice.default(for: .audio)?.uniqueID
+        }
         streamConfiguration.excludesCurrentProcessAudio = true
         streamConfiguration.sampleRate = 48_000
         streamConfiguration.channelCount = 2
@@ -99,9 +103,13 @@ final class CaptureRecorder: NSObject {
         }
 
         hasFinished = true
+        let wasStopping = stopContinuation != nil
         stopContinuation?.resume(with: result)
         stopContinuation = nil
         clear()
+        if !wasStopping {
+            onUnexpectedFinish?()
+        }
     }
 
     private func clear() {
@@ -114,7 +122,7 @@ final class CaptureRecorder: NSObject {
 extension CaptureRecorder: SCRecordingOutputDelegate {
     nonisolated func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
         Task { @MainActor [weak self] in
-            guard let self, let outputURL = self.outputURL else {
+            guard let self, self.recordingOutput === recordingOutput, let outputURL = self.outputURL else {
                 return
             }
 
@@ -127,7 +135,7 @@ extension CaptureRecorder: SCRecordingOutputDelegate {
         didFailWithError error: any Error
     ) {
         Task { @MainActor [weak self] in
-            guard let self else {
+            guard let self, self.recordingOutput === recordingOutput else {
                 return
             }
 
@@ -144,7 +152,7 @@ extension CaptureRecorder: SCRecordingOutputDelegate {
 extension CaptureRecorder: SCStreamDelegate {
     nonisolated func stream(_ stream: SCStream, didStopWithError error: any Error) {
         Task { @MainActor [weak self] in
-            guard let self else {
+            guard let self, self.stream === stream else {
                 return
             }
 
