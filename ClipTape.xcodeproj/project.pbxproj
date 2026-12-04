@@ -48,7 +48,7 @@
 
 /* Begin PBXFileReference section */
 		025E3530D8AA88117684CB72 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		03583FB1713013C93E725D24 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		03583FB1713013C93E725D24 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0D3BBDA8331A7632E7D4E2A9 /* RecordingFileNamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingFileNamer.swift; sourceTree = "<group>"; };
 		11B25A183725CC5F36ED64D1 /* ClipTapeTargetPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipTapeTargetPicker.swift; sourceTree = "<group>"; };
 		126FD5A3E77366D9561FE3FF /* CaptureTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureTarget.swift; sourceTree = "<group>"; };
@@ -271,7 +271,6 @@
 						ProvisioningStyle = Manual;
 					};
 					FE63229A8ACB6DF3591B4D2D = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 					};
 				};
@@ -433,7 +432,8 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CODE_SIGN_ENTITLEMENTS = ClipTape/Resources/ClipTape.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
+				"DEVELOPMENT_TEAM[sdk=macosx*]" = VXNR9S84TC;
 				ENABLE_APP_SANDBOX = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipTape/Resources/Info.plist;
@@ -441,7 +441,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.mactape.recorder;
 				PRODUCT_NAME = ClipTape;
 				SDKROOT = macosx;
@@ -456,7 +456,8 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CODE_SIGN_ENTITLEMENTS = ClipTape/Resources/ClipTape.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
+				"DEVELOPMENT_TEAM[sdk=macosx*]" = VXNR9S84TC;
 				ENABLE_APP_SANDBOX = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipTape/Resources/Info.plist;
@@ -464,7 +465,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.mactape.recorder;
 				PRODUCT_NAME = ClipTape;
 				SDKROOT = macosx;
