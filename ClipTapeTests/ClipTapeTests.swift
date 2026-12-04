@@ -315,6 +315,52 @@ struct ClipTapeTests {
         #expect(model.recordingState == .idle)
     }
 
+    @Test("Unexpected recording completion updates the UI and keeps completed media saveable")
+    @MainActor
+    func unexpectedRecordingCompletion() {
+        let model = ClipTapeAppModel(
+            preferences: UserDefaults(suiteName: UUID().uuidString)!,
+            screenAccessPreflight: { false }
+        )
+        model.recordingState = .recording
+        model.elapsedTime = 12
+
+        model.recordingDidFinish()
+
+        #expect(model.recordingState == .paused)
+        #expect(!model.recordingState.isRecording)
+        #expect(model.recordingState.hasActiveSession)
+        #expect(model.elapsedTime == 12)
+        #expect(model.recordingErrorMessage != nil)
+    }
+
+    @Test("Device-switch segments retain video and audio across input formats")
+    func microphoneSegmentFinalization() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var session = try RecordingSessionFiles.create(in: directory)
+        defer { session.discard() }
+
+        for (rate, channels) in [(48_000.0, 2), (24_000.0, 1)] {
+            let url = session.nextSegmentURL()
+            try await TestVideoFactory.createAudioSegment(at: url, sampleRate: rate, channels: channels)
+            let track = try #require(try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first)
+            let description = try #require(try await track.load(.formatDescriptions).first)
+            let format = try #require(CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee)
+            #expect(format.mSampleRate == rate)
+            #expect(format.mChannelsPerFrame == channels)
+            session.appendSegment(url)
+        }
+
+        let outputURL = try await RecordingSegmentFinalizer.finalize(session)
+        let asset = AVURLAsset(url: outputURL)
+        let audio = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+        #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
+        #expect(try await asset.load(.duration).seconds > 3.9)
+        #expect(try await audio.load(.timeRange).duration.seconds > 3.9)
+    }
+
     @Test("Denied screen access remains a setup state")
     @MainActor
     func deniedScreenAccess() async {
@@ -441,6 +487,35 @@ private struct TestFailure: Error {}
 
 @MainActor
 private enum TestVideoFactory {
+    static func createAudioSegment(at url: URL, sampleRate: Double, channels: Int) async throws {
+        let videoURL = url.appendingPathExtension("video.mp4")
+        let audioURL = url.appendingPathExtension("caf")
+        defer {
+            try? FileManager.default.removeItem(at: videoURL)
+            try? FileManager.default.removeItem(at: audioURL)
+        }
+        try await createSegment(at: videoURL)
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: AVAudioChannelCount(channels)))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleRate * 2)))
+        buffer.frameLength = buffer.frameCapacity
+        for channel in 0..<channels {
+            buffer.floatChannelData?[channel].initialize(repeating: 0.1, count: Int(buffer.frameLength))
+        }
+        do {
+            let file = try AVAudioFile(forWriting: audioURL, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        let composition = AVMutableComposition()
+        for (sourceURL, type) in [(videoURL, AVMediaType.video), (audioURL, .audio)] {
+            let asset = AVURLAsset(url: sourceURL)
+            let source = try #require(try await asset.loadTracks(withMediaType: type).first)
+            let track = try #require(composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid))
+            try track.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 600)), of: source, at: .zero)
+        }
+        let exporter = try #require(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality))
+        try await exporter.export(to: url, as: .mp4)
+    }
+
     static func createSegment(at url: URL) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(
